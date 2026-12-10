@@ -82,8 +82,10 @@ class TestLocalSandbox:
         from alberto.sandbox.base import LocalSandbox
         sb = LocalSandbox()
         assert sb.home().is_dir()
-        # Default points to /tmp/alberto-sandbox/home
-        assert "alberto-sandbox" in str(sb.home())
+        # Default is persistent under the Alberto AI application data directory.
+        assert sb.home().name == "home"
+        assert sb.home().parent.name == "sandbox"
+        assert sb.home().parent.parent.name == "alberto-ai"
 
     def test_custom_base_dir(self, tmp_path):
         from alberto.sandbox.base import LocalSandbox
