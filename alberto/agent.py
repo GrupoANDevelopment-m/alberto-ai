@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import identity
-from .sandbox import LocalSandbox, make_sandbox, SandboxProtocol
+from .sandbox import LocalSandbox, NemoClawSandbox, make_sandbox, SandboxProtocol
 from .model_router import ModelRouter, ModelConfig
 from .engines import MiMoEngine, HermesEngine
 from .personas import load_catalog, SquadCatalog, PersonaRegistry
@@ -52,6 +52,8 @@ class Alberto:
                  catalog_dir: Optional[Path] = None,
                  personas_dir: Optional[Path] = None):
         self.sandbox = sandbox or LocalSandbox()
+        # Keep persistent user data separate from the disposable, OS-isolated skill runner.
+        self.skill_sandbox = NemoClawSandbox("alberto-ai-skills")
         self.router = ModelRouter(self._load_or_init_config())
         self.mimo = MiMoEngine(self.sandbox, self.router)
         self.hermes = HermesEngine(self.sandbox, mimo=self.mimo)
