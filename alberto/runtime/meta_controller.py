@@ -240,35 +240,87 @@ class MetaController:
         self._history_path.write_text(json.dumps(self._history, indent=2, default=str))
 
     def plan_objective(self, objective: str) -> Plan:
-        """Decompose objective into subtasks and pick initial skills."""
+        """Build a bounded, auditable dependency plan from a user objective.
+
+        This deterministic planner deliberately does not pretend to be an LLM
+        planner: it creates conservative sequential steps and validates the
+        dependency graph before any skill can execute.
+        """
+        if not isinstance(objective, str):
+            raise TypeError("objective must be a string")
+        objective = objective.strip()
+        if not objective:
+            raise ValueError("objective must not be empty")
+        if len(objective) > 12000:
+            raise ValueError("objective exceeds the 12000-character planning limit")
+
         plan = Plan(objective=objective)
-        # Simple decomposition: break by sentences/phrases
-        # Real implementation: use LLM to decompose
         subtasks = self._decompose(objective)
-        for i, st in enumerate(subtasks):
-            skill_name = self._pick_skill(st)
+        for i, description in enumerate(subtasks):
+            skill_name = self._pick_skill(description)
             plan.subtasks.append(SubTask(
                 id=f"st-{i+1}",
-                description=st,
+                description=description,
                 skill=skill_name,
-                # Phrase decomposition preserves order. Later tasks depend on
-                # the previous task until a richer planner identifies branches.
                 depends_on=[f"st-{i}"] if i > 0 else [],
             ))
+        self._validate_plan(plan)
         plan.status = "executing"
         self.plans[objective] = plan
         self._record_plan(plan)
-        self._emit("plan_created", {"objective": objective, "subtasks": len(plan.subtasks)})
+        self._emit("plan_created", {
+            "objective": objective,
+            "subtasks": len(plan.subtasks),
+            "dependency_edges": sum(len(st.depends_on) for st in plan.subtasks),
+        })
         return plan
 
     def _decompose(self, objective: str) -> List[str]:
-        """Decompose objective. Simple heuristic; can be replaced by LLM call."""
-        # Split by common separators
-        parts = re.split(r"\s+e\s+|\s*;\s*|\.\s+(?=[A-Z])", objective)
-        parts = [p.strip().rstrip(".") for p in parts if p.strip()]
-        if not parts:
-            parts = [objective]
-        return parts
+        """Conservatively split explicit steps; never infer hidden capabilities."""
+        parts = re.split(
+            r"\s+(?:e depois|depois|em seguida|then|and then|e)\s+|"
+            r"\s*;\s*|\n+|\.\s+(?=[A-ZÀ-Ú])",
+            objective,
+            flags=re.IGNORECASE,
+        )
+        parts = [p.strip(" \t\r\n.;") for p in parts if p.strip(" \t\r\n.;")]
+        return parts or [objective.strip()]
+
+    @staticmethod
+    def _validate_plan(plan: Plan) -> None:
+        """Reject malformed dependency graphs before execution."""
+        if not isinstance(plan, Plan):
+            raise TypeError("plan must be a Plan instance")
+        ids = [st.id for st in plan.subtasks]
+        if len(ids) != len(set(ids)):
+            raise ValueError("plan contains duplicate subtask IDs")
+        known = set(ids)
+        graph = {}
+        for st in plan.subtasks:
+            if not st.id or not isinstance(st.description, str) or not st.description.strip():
+                raise ValueError("each subtask requires an ID and non-empty description")
+            if len(st.depends_on) != len(set(st.depends_on)):
+                raise ValueError(f"subtask {st.id} contains duplicate dependencies")
+            unknown = set(st.depends_on) - known
+            if unknown:
+                raise ValueError(f"subtask {st.id} has unknown dependencies: {sorted(unknown)}")
+            if st.id in st.depends_on:
+                raise ValueError(f"subtask {st.id} cannot depend on itself")
+            graph[st.id] = list(st.depends_on)
+
+        visiting, visited = set(), set()
+        def visit(node):
+            if node in visiting:
+                raise ValueError("plan dependency graph contains a cycle")
+            if node in visited:
+                return
+            visiting.add(node)
+            for dependency in graph[node]:
+                visit(dependency)
+            visiting.remove(node)
+            visited.add(node)
+        for node in graph:
+            visit(node)
 
     def _pick_skill(self, task: str) -> Optional[str]:
         """Pick a recommended skill only when the task has lexical relevance.
@@ -295,25 +347,43 @@ class MetaController:
         return first.get("name") if isinstance(first, dict) else None
 
     def execute(self, plan: Plan) -> Plan:
-        """Run the plan. Returns updated plan."""
+        """Execute only validated, dependency-ready tasks; fail closed on bad plans."""
+        self._validate_plan(plan)
         self._emit("execute_start", {"objective": plan.objective})
-        completed = {st.id: st.status for st in plan.subtasks}
-        for st in plan.subtasks:
-            if st.status == "done":
-                completed[st.id] = "done"
-                continue
-            unmet = [dep for dep in st.depends_on if completed.get(dep) != "done"]
-            if unmet:
-                st.status = "blocked"
-                st.error = "dependency not completed: " + ", ".join(unmet)
-                st.finished_at = time.time()
-                completed[st.id] = "blocked"
-                self._emit("subtask_blocked", {"id": st.id, "reason": st.error})
-                continue
-            self._execute_subtask(plan, st)
-            completed[st.id] = st.status
-        # Re-evaluate
-        plan.status = "done" if all(s.status == "done" for s in plan.subtasks) else "failed"
+        by_id = {st.id: st for st in plan.subtasks}
+        pending = {st.id for st in plan.subtasks if st.status not in {"done", "failed", "blocked"}}
+        completed = {st.id for st in plan.subtasks if st.status == "done"}
+
+        while pending:
+            ready = [
+                by_id[task_id] for task_id in pending
+                if all(dep in completed for dep in by_id[task_id].depends_on)
+            ]
+            if not ready:
+                for task_id in sorted(pending):
+                    st = by_id[task_id]
+                    unmet = [dep for dep in st.depends_on if dep not in completed]
+                    st.status = "blocked"
+                    st.error = "dependency not completed: " + ", ".join(unmet)
+                    st.finished_at = time.time()
+                    self._emit("subtask_blocked", {"id": st.id, "reason": st.error})
+                break
+
+            for st in sorted(ready, key=lambda item: item.id):
+                if st.id not in pending:
+                    continue
+                self._execute_subtask(plan, st)
+                pending.remove(st.id)
+                if st.status == "done":
+                    completed.add(st.id)
+
+        statuses = [st.status for st in plan.subtasks]
+        if all(status == "done" for status in statuses):
+            plan.status = "done"
+        elif any(status == "failed" for status in statuses):
+            plan.status = "failed"
+        else:
+            plan.status = "blocked"
         plan.iterations += 1
         self._emit("execute_end", {"objective": plan.objective, "status": plan.status})
         self._record_plan(plan)
