@@ -354,7 +354,7 @@ class MetaController:
         if not skill_name:
             return False, None, "no skill"
         from alberto.runtime.skill_engine import run_skill
-        sandbox = getattr(self.alberto, "sandbox", None)
+        sandbox = getattr(self.alberto, "skill_sandbox", None) or getattr(self.alberto, "sandbox", None)
         result = run_skill(skill_name, [], sandbox=sandbox, timeout=10)
         if not result.get("ok"):
             return False, result.get("stdout"), result.get("error") or result.get("stderr") or "skill execution denied"
