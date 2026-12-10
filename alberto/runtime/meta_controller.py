@@ -351,7 +351,7 @@ class MetaController:
         self._validate_plan(plan)
         self._emit("execute_start", {"objective": plan.objective})
         by_id = {st.id: st for st in plan.subtasks}
-        pending = {st.id for st in plan.subtasks if st.status not in {"done", "failed", "blocked"}}
+        pending = {st.id for st in plan.subtasks if st.status != "done"}
         completed = {st.id for st in plan.subtasks if st.status == "done"}
 
         while pending:
