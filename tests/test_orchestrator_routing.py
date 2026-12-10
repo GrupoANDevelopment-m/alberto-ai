@@ -5,7 +5,7 @@ def test_ordinary_conversation_routes_to_chat():
     strategy = Orchestrator().decide("Olá, como estás?")
 
     assert strategy.mode == "solo"
-    assert strategy.engine == "mimo"
+    assert strategy.engine == "model_router"
     assert strategy.task_routing == "chat"
 
 
