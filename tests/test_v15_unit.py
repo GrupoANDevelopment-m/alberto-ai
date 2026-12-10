@@ -78,12 +78,13 @@ class TestIdentity:
 class TestLocalSandbox:
     """Test alberto.sandbox.base - the LocalSandbox class."""
 
-    def test_default_sandbox_dir(self):
+    def test_default_sandbox_dir(self, monkeypatch, tmp_path):
         from alberto.sandbox.base import LocalSandbox
+        monkeypatch.delenv("ALBERTO_SANDBOX_DIR", raising=False)
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
         sb = LocalSandbox()
         assert sb.home().is_dir()
-        # Default points to /tmp/alberto-sandbox/home
-        assert "alberto-sandbox" in str(sb.home())
+        assert sb.home() == tmp_path / "xdg" / "alberto-ai" / "sandbox" / "home"
 
     def test_custom_base_dir(self, tmp_path):
         from alberto.sandbox.base import LocalSandbox
