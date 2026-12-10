@@ -26,7 +26,7 @@ class FakeIsolatedSandbox:
 
 def _skill_file(tmp_path, content=None):
     if content is None:
-        content = "```" + "python\\nprint('safe')\\n" + "```"
+        content = "```" + "python\nprint('safe')\n" + "```"
     path = tmp_path / "SKILL.md"
     path.write_text(content, encoding="utf-8")
     return path
