@@ -113,6 +113,7 @@ jobs:
           PY
 
       - name: Install OmniRoute, start gateway, and verify health
+        if: always()
         shell: bash
         env:
           # Optional live test against a separately configured OmniRoute instance.
