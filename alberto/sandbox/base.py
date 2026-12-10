@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import shutil
 import shlex
+import sys
 from pathlib import Path
 from typing import Optional, List, Dict, Protocol
 
@@ -168,7 +169,7 @@ class NemoClawSandbox:
         client = docker.from_env()
         # Create container with no network, read-only fs, user namespacing
         self._container = client.containers.run(
-            image="python:3.11-slim",
+            image="python:3.11",
             command="sleep infinity",
             detach=True,
             remove=True,
