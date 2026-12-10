@@ -114,50 +114,51 @@ def show_skill(name: str) -> Dict[str, Any]:
 
 
 def run_skill(name: str, args: List[str], *, sandbox=None, timeout: int = 60) -> Dict[str, Any]:
-    """Run the primary code block of a skill.
+    """Run a skill only inside a sandbox that declares OS-level isolation.
 
-    Picks the first bash/python/shell block. Substitutes args, runs via subprocess.
+    LocalSandbox and NemoClaw's host-backed fallback are development conveniences,
+    not hostile-code boundaries, so executable skills fail closed there.
     """
     path = find_skill(name)
     if not path:
         return {"ok": False, "error": f"skill '{name}' not found"}
-    content = path.read_text(encoding="utf-8", errors="replace")
-    blocks = extract_code_blocks(content)
-    if not blocks:
-        return {"ok": False, "error": f"no code blocks in {name}"}
-    # Find first executable block
-    executable_langs = ("bash", "sh", "shell", "python", "python3", "py")
-    primary = None
-    for b in blocks:
-        if b["lang"] in executable_langs:
-            primary = b
-            break
-    if not primary:
-        primary = blocks[0]
-    code = substitute_args(primary["code"], args)
-    # Execute
+    if sandbox is None or not callable(getattr(sandbox, "run", None)):
+        return {"ok": False, "error": "sandbox required; skill execution denied"}
+    if getattr(sandbox, "execution_isolated", False) is not True:
+        return {"ok": False, "error": "OS-isolated sandbox unavailable; skill execution denied"}
+
     try:
-        if primary["lang"] in ("python", "python3", "py"):
-            cmd = [sys.executable, "-c", code]
-        else:
-            cmd = ["bash", "-c", code]
-        cwd = str(sandbox.home()) if sandbox and hasattr(sandbox, "home") else None
-        result = subprocess.run(
-            cmd, capture_output=True, text=True,
-            timeout=timeout, cwd=cwd,
-        )
+        content = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {"ok": False, "error": "skill file could not be read"}
+    blocks = extract_code_blocks(content)
+    executable_langs = ("bash", "sh", "shell", "python", "python3", "py")
+    primary = next((b for b in blocks if b.get("lang") in executable_langs), None)
+    if primary is None:
+        return {"ok": False, "error": "no executable block in skill"}
+    code = substitute_args(primary["code"], args)
+    bounded_timeout = max(1, min(int(timeout), 300))
+    if primary["lang"] in ("python", "python3", "py"):
+        cmd = [sys.executable, "-c", code]
+    else:
+        cmd = ["bash", "-c", code]
+    try:
+        result = sandbox.run(cmd, cwd=sandbox.home(), timeout=bounded_timeout)
+        returncode = getattr(result, "returncode", None)
+        if returncode is None:
+            return {"ok": False, "error": "sandbox returned an invalid execution result"}
+        stdout = str(getattr(result, "stdout", "") or "")[:4000]
+        stderr = str(getattr(result, "stderr", "") or "")[:4000]
         return {
-            "ok": result.returncode == 0,
+            "ok": returncode == 0,
             "lang": primary["lang"],
-            "exit_code": result.returncode,
-            "stdout": result.stdout,
-            "stderr": result.stderr,
-            "command": "\n".join(cmd[:2]) + ("..." if len(cmd) > 2 else ""),
+            "exit_code": returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+            "command": cmd[0],
         }
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": f"timeout after {timeout}s"}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    except Exception as exc:
+        return {"ok": False, "error": f"sandbox execution failed: {type(exc).__name__}"}
 
 
 def list_skills(category: Optional[str] = None) -> List[Dict[str, Any]]:

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import identity
-from .sandbox import LocalSandbox, make_sandbox, SandboxProtocol
+from .sandbox import LocalSandbox, NemoClawSandbox, make_sandbox, SandboxProtocol
 from .model_router import ModelRouter, ModelConfig
 from .engines import MiMoEngine, HermesEngine
 from .personas import load_catalog, SquadCatalog, PersonaRegistry
@@ -52,6 +52,8 @@ class Alberto:
                  catalog_dir: Optional[Path] = None,
                  personas_dir: Optional[Path] = None):
         self.sandbox = sandbox or LocalSandbox()
+        # Keep persistent user data separate from the disposable, OS-isolated skill runner.
+        self.skill_sandbox = NemoClawSandbox("alberto-ai-skills")
         self.router = ModelRouter(self._load_or_init_config())
         self.mimo = MiMoEngine(self.sandbox, self.router)
         self.hermes = HermesEngine(self.sandbox, mimo=self.mimo)
@@ -105,6 +107,11 @@ class Alberto:
             "name": self.name,
             "version": self.version,
             "sandbox": type(self.sandbox).__name__,
+            "skill_sandbox": {
+                "type": type(self.skill_sandbox).__name__,
+                "mode": getattr(self.skill_sandbox, "_mode", "unavailable"),
+                "execution_isolated": getattr(self.skill_sandbox, "execution_isolated", False),
+            },
             "mimo": {
                 "running": self.mimo.is_running(),
                 "binary": self.mimo.binary,
@@ -124,7 +131,8 @@ class Alberto:
         }
 
     # ===== Chat (natural conversation) =====
-    def chat(self, prompt: str, *, conversation_id: Optional[str] = None) -> Dict:
+    def chat(self, prompt: str, *, conversation_id: Optional[str] = None,
+             new_conversation: bool = False) -> Dict:
         """Natural conversation. Returns dict with response + strategy + tool calls.
 
         Args:
@@ -138,8 +146,9 @@ class Alberto:
         conv = None
         if conversation_id:
             conv = self.conversations.get(conversation_id)
-        if conv is None:
-            # Continue most recent active conversation if <10 min old
+        if conv is None and not new_conversation:
+            # CLI callers may continue the latest recent conversation. The web UI
+            # sends new_conversation=True after an explicit chat reset.
             conv = self.conversations.latest_active(max_age_seconds=600)
         if conv is None:
             conv = self.conversations.create()
@@ -301,8 +310,12 @@ class Alberto:
                 squad_text = self._format_squad_result(squad_result)
                 response_text = squad_text
             elif strat.mode == "speculative":
-                mm = self.mimo.max_mode(prompt)
-                response_text = self._format_max_mode(mm)
+                # User-facing chat (including comparison/reasoning prompts) must
+                # use Alberto ModelRouter, not MiMo max_mode. MiMo remains the
+                # memory/app-generation engine and is not the primary chat LLM.
+                resp = self.router.invoke("reasoning", messages,
+                                          max_tokens=4096, temperature=0.3)
+                response_text = self.router.extract_text(resp)
             else:
                 # Solo: call router with native function calling
                 from .runtime.function_caller import run_tool_loop

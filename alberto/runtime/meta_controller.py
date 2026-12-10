@@ -208,6 +208,8 @@ class MetaController:
         self.skill_manager = SkillManager(alberto)
         self.researcher = alberto.researcher
         self.learner = alberto.learner
+        # Generated/evolved skills are proposals; never mutate executable skills automatically.
+        self.allow_automatic_skill_mutation = False
         self.plans: Dict[str, Plan] = {}
         self._on_event: Optional[Callable[[str, Dict], None]] = None
         # Plan history (for auditing)
@@ -324,7 +326,7 @@ class MetaController:
                 severity="warning",
             )
             # 3. Try evolved skill
-            evolved = self._try_evolve_skill(st.skill, error, obstacle)
+            evolved = self._try_evolve_skill(st.skill, error, obstacle) if self.allow_automatic_skill_mutation else None
             if evolved:
                 # Retry with evolved skill
                 self._emit("skill_evolved", {"name": st.skill, "path": str(evolved)})
@@ -335,7 +337,7 @@ class MetaController:
                     self._emit("subtask_recovered", {"id": st.id})
                     return
             # 4. Create new skill if obstacle is novel
-            if research.get("total_hits", 0) == 0:
+            if self.allow_automatic_skill_mutation and research.get("total_hits", 0) == 0:
                 new_skill = self.learner.overcome_obstacle(
                     obstacle, tried=[st.skill], workaround=f"see research cache"
                 )
@@ -347,37 +349,16 @@ class MetaController:
         self._emit("subtask_failed", {"id": st.id, "status": st.status, "attempts": st.attempts})
 
     def _try_skill(self, st: SubTask, *, skill_override: Optional[str] = None) -> tuple:
-        """Try to execute a skill. Returns (success, output, error)."""
+        """Execute a skill only through the configured isolated skill engine."""
         skill_name = skill_override or st.skill
         if not skill_name:
             return False, None, "no skill"
-        from alberto.runtime.skill_engine import find_skill, extract_code_blocks
-        path = find_skill(skill_name)
-        if not path:
-            return False, None, f"skill {skill_name} not found"
-        content = path.read_text(encoding="utf-8", errors="replace")
-        blocks = extract_code_blocks(content)
-        # Find first executable block
-        for b in blocks:
-            if b["lang"] in ("bash", "sh", "shell", "python", "python3", "py"):
-                import subprocess, sys as _sys
-                try:
-                    if b["lang"].startswith("python"):
-                        result = subprocess.run(
-                            [_sys.executable, "-c", b["code"][:2000]],
-                            capture_output=True, text=True, timeout=10,
-                        )
-                    else:
-                        result = subprocess.run(
-                            ["bash", "-c", b["code"][:2000]],
-                            capture_output=True, text=True, timeout=10,
-                        )
-                    return result.returncode == 0, result.stdout, result.stderr
-                except subprocess.TimeoutExpired:
-                    return False, None, "timeout"
-                except Exception as e:
-                    return False, None, str(e)
-        return False, None, "no executable block"
+        from alberto.runtime.skill_engine import run_skill
+        sandbox = getattr(self.alberto, "skill_sandbox", None) or getattr(self.alberto, "sandbox", None)
+        result = run_skill(skill_name, [], sandbox=sandbox, timeout=10)
+        if not result.get("ok"):
+            return False, result.get("stdout"), result.get("error") or result.get("stderr") or "skill execution denied"
+        return True, result.get("stdout", ""), result.get("stderr", "")
 
     def _try_evolve_skill(self, name: str, error: str, obstacle: str):
         """Evolve a skill after failure."""
