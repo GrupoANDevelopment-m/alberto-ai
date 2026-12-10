@@ -427,8 +427,10 @@ class MetaController:
         from alberto.runtime.skill_engine import run_skill
         result = run_skill(skill_name, [], sandbox=sandbox, timeout=10)
         if not result.get("ok"):
-            error = result.get("error") or result.get("stderr") or "skill returned a non-zero exit code"
-            return False, result.get("stdout"), str(error)[:1000]
+            error = str(result.get("error") or result.get("stderr") or "skill returned a non-zero exit code")
+            if error.startswith("untrusted user skill refused:"):
+                error = f"skill execution refused: {error}"
+            return False, result.get("stdout"), error[:1000]
         return True, result.get("stdout", ""), ""
 
     def _try_evolve_skill(self, name: str, error: str, obstacle: str):
