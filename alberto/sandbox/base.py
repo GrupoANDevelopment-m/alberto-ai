@@ -40,8 +40,22 @@ class LocalSandbox:
 
     def __init__(self, *, base_dir: Optional[Path] = None, allow_net: bool = True):
         if base_dir is None:
-            # Persistent sandbox: keep memory/conversations across runs
-            base_dir = Path(os.environ.get("ALBERTO_SANDBOX_DIR", "/tmp/alberto-sandbox"))
+            configured_dir = os.environ.get("ALBERTO_SANDBOX_DIR")
+            if configured_dir:
+                base_dir = Path(configured_dir).expanduser()
+            else:
+                data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))).expanduser()
+                base_dir = data_home / "alberto-ai" / "sandbox"
+                # One-time copy from the legacy /tmp location so existing memory
+                # and conversations survive the persistent-directory upgrade.
+                legacy_dir = Path(tempfile.gettempdir()) / "alberto-sandbox"
+                if legacy_dir.exists() and not base_dir.exists():
+                    try:
+                        base_dir.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copytree(legacy_dir, base_dir, dirs_exist_ok=True)
+                    except OSError:
+                        # Preserve access to legacy data if migration is blocked.
+                        base_dir = legacy_dir
         self._base = Path(base_dir)
         self._home = self._base / "home"
         self._home.mkdir(parents=True, exist_ok=True)
