@@ -165,7 +165,7 @@ def test_orchestrator_decides_solo(alberto):
     o = Orchestrator()
     s = o.decide("hello world", active_squad=None)
     assert s.mode == "solo"
-    assert s.engine == "mimo"
+    assert s.engine == "model_router"
 
 
 def test_orchestrator_decides_speculative(alberto):
