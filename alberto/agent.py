@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import identity
-from .sandbox import LocalSandbox, make_sandbox, SandboxProtocol
+from .sandbox import LocalSandbox, NemoClawSandbox, make_sandbox, SandboxProtocol
 from .model_router import ModelRouter, ModelConfig
 from .engines import MiMoEngine, HermesEngine
 from .personas import load_catalog, SquadCatalog, PersonaRegistry
@@ -80,6 +80,10 @@ class Alberto:
         else:
             sandbox_kind = resolve_sandbox_kind()
             self.sandbox = make_sandbox(sandbox_kind)
+        # User data remains in the persistent primary sandbox. Untrusted skills
+        # run in a separate, disposable NemoClaw container when Docker is available.
+        self._provided_sandbox = sandbox
+        self._skill_sandbox = None
         self.router = ModelRouter(self._load_or_init_config())
         self.mimo = MiMoEngine(self.sandbox, self.router)
         self.hermes = HermesEngine(self.sandbox, mimo=self.mimo)
@@ -133,6 +137,11 @@ class Alberto:
             "name": self.name,
             "version": self.version,
             "sandbox": type(self.sandbox).__name__,
+            "skill_sandbox": {
+                "initialized": self._skill_sandbox is not None,
+                "type": type(self._skill_sandbox).__name__ if self._skill_sandbox is not None else None,
+                "isolation_level": getattr(self._skill_sandbox, "isolation_level", "not_initialized"),
+            },
             "mimo": {
                 "running": self.mimo.is_running(),
                 "binary": self.mimo.binary,
@@ -659,6 +668,20 @@ class Alberto:
             cfg_path.write_text(json.dumps(self.router.config.to_dict(), indent=2))
         except Exception:
             pass
+
+    def get_skill_sandbox(self):
+        """Return the isolated execution sandbox without moving persistent user data."""
+        if self._skill_sandbox is not None:
+            return self._skill_sandbox
+        provided = self._provided_sandbox
+        if provided is not None and (
+            getattr(provided, "isolation_level", None) == "docker-container"
+            or getattr(provided, "_mode", None) == "docker"
+        ):
+            self._skill_sandbox = provided
+        else:
+            self._skill_sandbox = NemoClawSandbox("alberto-ai-skills")
+        return self._skill_sandbox
 
     def shutdown(self) -> None:
         self._save_config()
