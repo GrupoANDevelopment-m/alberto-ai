@@ -85,7 +85,7 @@ def test_meta_controller_delegates_to_sandbox(monkeypatch, tmp_path):
     monkeypatch.setattr(skill_engine, "find_skill", lambda name: _skill_file(tmp_path))
     sandbox = FakeIsolatedSandbox()
     controller = object.__new__(MetaController)
-    controller.alberto = type("AlbertoStub", (), {"sandbox": sandbox})()
+    controller.alberto = type("AlbertoStub", (), {"sandbox": FakeIsolatedSandbox(error=AssertionError("persistent sandbox must not be used")), "skill_sandbox": sandbox})()
     success, output, error = controller._try_skill(SubTask(id="1", description="run", skill="sample"))
     assert success is True
     assert output == "safe-output"
@@ -97,3 +97,20 @@ def test_meta_controller_does_not_auto_mutate_skills():
     controller = object.__new__(MetaController)
     controller.allow_automatic_skill_mutation = False
     assert controller.allow_automatic_skill_mutation is False
+
+def test_meta_controller_prefers_dedicated_skill_sandbox(monkeypatch, tmp_path):
+    monkeypatch.setattr(skill_engine, "find_skill", lambda name: _skill_file(tmp_path))
+    isolated = FakeIsolatedSandbox()
+    persistent = FakeIsolatedSandbox(error=AssertionError("persistent data sandbox used"))
+    controller = object.__new__(MetaController)
+    controller.alberto = type("AlbertoStub", (), {
+        "sandbox": persistent,
+        "skill_sandbox": isolated,
+    })()
+    success, output, error = controller._try_skill(
+        SubTask(id="2", description="run", skill="sample")
+    )
+    assert success is True
+    assert output == "safe-output"
+    assert len(isolated.calls) == 1
+    assert persistent.calls == []
