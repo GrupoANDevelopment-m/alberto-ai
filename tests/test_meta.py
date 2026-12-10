@@ -225,8 +225,12 @@ class TestAutonomyLoop:
 
 
 class TestIntegration:
-    def test_full_cycle_respects_default_skill_execution_policy(self, alberto):
+    def test_full_cycle_respects_default_skill_execution_policy(self, alberto, monkeypatch):
         """End-to-end: planning must not bypass the default skill-execution boundary."""
+        monkeypatch.delenv("ALBERTO_ALLOW_HOST_SKILL_EXECUTION", raising=False)
+        # Keep this policy test independent of Docker availability and any
+        # sandbox cached by another test using the module-scoped Alberto fixture.
+        monkeypatch.setattr(alberto, "get_skill_sandbox", lambda: alberto.sandbox)
         mc = MetaController(alberto)
         events_seen = []
         mc.on_event(lambda event, data: events_seen.append((event, data)))
