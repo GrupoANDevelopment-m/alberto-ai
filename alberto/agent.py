@@ -138,9 +138,9 @@ class Alberto:
             "version": self.version,
             "sandbox": type(self.sandbox).__name__,
             "skill_sandbox": {
-                "initialized": self._skill_sandbox is not None,
-                "type": type(self._skill_sandbox).__name__ if self._skill_sandbox is not None else None,
-                "isolation_level": getattr(self._skill_sandbox, "isolation_level", "not_initialized"),
+                "initialized": getattr(self, "_skill_sandbox", None) is not None,
+                "type": type(self._skill_sandbox).__name__ if getattr(self, "_skill_sandbox", None) is not None else None,
+                "isolation_level": getattr(getattr(self, "_skill_sandbox", None), "isolation_level", "not_initialized"),
             },
             "mimo": {
                 "running": self.mimo.is_running(),
@@ -671,9 +671,10 @@ class Alberto:
 
     def get_skill_sandbox(self):
         """Return the isolated execution sandbox without moving persistent user data."""
-        if self._skill_sandbox is not None:
-            return self._skill_sandbox
-        provided = self._provided_sandbox
+        skill_sandbox = getattr(self, "_skill_sandbox", None)
+        if skill_sandbox is not None:
+            return skill_sandbox
+        provided = getattr(self, "_provided_sandbox", None)
         if provided is not None and (
             getattr(provided, "isolation_level", None) == "docker-container"
             or getattr(provided, "_mode", None) == "docker"
