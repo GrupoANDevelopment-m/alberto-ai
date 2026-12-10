@@ -671,19 +671,19 @@ class Alberto:
 
     def get_skill_sandbox(self):
         """Return the isolated execution sandbox without moving persistent user data."""
+        provided = getattr(self, "_provided_sandbox", None)
+        current = getattr(self, "sandbox", None)
+        for candidate in (provided, current):
+            if candidate is not None and (
+                getattr(candidate, "isolation_level", None) == "docker-container"
+                or getattr(candidate, "_mode", None) == "docker"
+            ):
+                self._skill_sandbox = candidate
+                return candidate
         skill_sandbox = getattr(self, "_skill_sandbox", None)
         if skill_sandbox is not None:
             return skill_sandbox
-        provided = getattr(self, "_provided_sandbox", None)
-        if provided is None:
-            provided = getattr(self, "sandbox", None)
-        if provided is not None and (
-            getattr(provided, "isolation_level", None) == "docker-container"
-            or getattr(provided, "_mode", None) == "docker"
-        ):
-            self._skill_sandbox = provided
-        else:
-            self._skill_sandbox = NemoClawSandbox("alberto-ai-skills")
+        self._skill_sandbox = NemoClawSandbox("alberto-ai-skills")
         return self._skill_sandbox
 
     def shutdown(self) -> None:
