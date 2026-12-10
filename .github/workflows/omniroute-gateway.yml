@@ -29,6 +29,7 @@ jobs:
       - name: Test existing Hermes and MiMo engines with a real model call when credentials exist
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY_FALLBACK: ${{ secrets.NVIDIA_API_KEY_FALLBACK }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ALBERTO_RUN_LIVE_MODEL_TESTS: "1"
         run: |
@@ -83,9 +84,14 @@ jobs:
                               "nvidia", "nvidia/nemotron-3-ultra-550b-a55b",
                               "https://integrate.api.nvidia.com", "NVIDIA_API_KEY"
                           )
+                          fallback_credential_env = (
+                              "NVIDIA_API_KEY_FALLBACK"
+                              if os.environ.get("NVIDIA_API_KEY_FALLBACK")
+                              else "NVIDIA_API_KEY"
+                          )
                           fallback = ModelSpec(
                               "nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b",
-                              "https://integrate.api.nvidia.com", "NVIDIA_API_KEY"
+                              "https://integrate.api.nvidia.com", fallback_credential_env
                           )
                           router.set_task("code", primary)
                           router.add_fallback(fallback)
