@@ -157,7 +157,7 @@ jobs:
           except json.JSONDecodeError:
               payload = raw
 
-          healthy = isinstance(payload, dict) and payload.get("ok") is True
+          healthy = isinstance(payload, dict) and (payload.get("status") == "ok" or payload.get("ok") is True)
           if not healthy:
               raise SystemExit(f"Unexpected OmniRoute health response: {payload!r}")
           print("PASS: OmniRoute installed, process started, and /api/health is healthy.")
