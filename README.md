@@ -22,6 +22,9 @@ This is a constrained generation path, not arbitrary autonomous code execution. 
 
 ## Installation
 
+See [INSTALL-LOCAL.md](INSTALL-LOCAL.md) for the verified local setup, NVIDIA model configuration, persistent storage, skill sandbox, and optional OmniRoute gateway.
+
+
 Python 3.11 is the CI-tested version.
 
 ```bash
