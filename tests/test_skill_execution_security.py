@@ -92,6 +92,7 @@ def test_skill_execution_requires_explicit_sandbox(tmp_path, monkeypatch):
 def test_tool_skill_passes_parsed_args_and_propagates_failure(monkeypatch):
     calls = []
     sandbox = object()
+    skill_sandbox = object()
 
     def fake_run_skill(name, args, *, sandbox=None, timeout=60):
         calls.append((name, args, sandbox, timeout))
@@ -99,7 +100,7 @@ def test_tool_skill_passes_parsed_args_and_propagates_failure(monkeypatch):
 
     monkeypatch.setattr(skill_engine, "run_skill", fake_run_skill)
     monkeypatch.setattr(skill_engine, "list_skills", lambda: [{"name": "sample-skill"}])
-    alberto = SimpleNamespace(sandbox=sandbox)
+    alberto = SimpleNamespace(sandbox=sandbox, get_skill_sandbox=lambda: skill_sandbox)
 
     output, is_error = function_caller.tool_skill(
         alberto, {"name": "sample-skill", "input": '"hello world" --mode safe'}
@@ -107,7 +108,7 @@ def test_tool_skill_passes_parsed_args_and_propagates_failure(monkeypatch):
 
     assert is_error is True
     assert "expected failure" in output
-    assert calls == [("sample-skill", ["hello world", "--mode", "safe"], sandbox, 60)]
+    assert calls == [("sample-skill", ["hello world", "--mode", "safe"], skill_sandbox, 60)]
 
 
 def test_tool_skill_list_formats_dictionary_records(monkeypatch):
