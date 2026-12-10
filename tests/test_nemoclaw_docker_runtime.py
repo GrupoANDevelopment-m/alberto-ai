@@ -1,8 +1,12 @@
 """Optional real Docker runtime validation for the NemoClaw sandbox."""
+import os
+
 import pytest
 
 
 def test_nemoclaw_container_enforces_isolation_and_executes():
+    if os.environ.get("ALBERTO_RUN_DOCKER_TESTS") != "1":
+        pytest.skip("set ALBERTO_RUN_DOCKER_TESTS=1 on a Docker-enabled runner to run this integration test")
     docker = pytest.importorskip("docker")
     from alberto.sandbox.base import NemoClawSandbox
 
