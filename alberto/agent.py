@@ -688,5 +688,9 @@ class Alberto:
         self._save_config()
         self.mimo.stop()
         self.hermes.stop()
+        skill_sandbox = getattr(self, "_skill_sandbox", None)
+        if skill_sandbox is not None and skill_sandbox is not self.sandbox:
+            if hasattr(skill_sandbox, "cleanup"):
+                skill_sandbox.cleanup()
         if hasattr(self.sandbox, "cleanup"):
             self.sandbox.cleanup()
