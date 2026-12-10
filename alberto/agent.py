@@ -107,6 +107,11 @@ class Alberto:
             "name": self.name,
             "version": self.version,
             "sandbox": type(self.sandbox).__name__,
+            "skill_sandbox": {
+                "type": type(self.skill_sandbox).__name__,
+                "mode": getattr(self.skill_sandbox, "_mode", "unavailable"),
+                "execution_isolated": getattr(self.skill_sandbox, "execution_isolated", False),
+            },
             "mimo": {
                 "running": self.mimo.is_running(),
                 "binary": self.mimo.binary,
