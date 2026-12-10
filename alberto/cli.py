@@ -351,7 +351,7 @@ def cmd_skill(args, alberto):
     elif a == "run" and args.skill_args:
         name = args.skill_args[0]
         rargs = args.skill_args[1:]
-        r = run_skill(name, rargs, sandbox=alberto.sandbox, timeout=args.timeout)
+        r = run_skill(name, rargs, sandbox=getattr(alberto, "skill_sandbox", None), timeout=args.timeout)
         if r.get("ok"):
             print(r.get("stdout", ""))
         else:
