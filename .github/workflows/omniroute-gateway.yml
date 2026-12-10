@@ -127,7 +127,7 @@ jobs:
 
           ready=0
           for attempt in $(seq 1 90); do
-            if curl --silent --show-error --fail http://127.0.0.1:20128/healthz > "$RUNNER_TEMP/omniroute-health.txt"; then
+            if curl --silent --show-error --fail http://127.0.0.1:20128/api/health > "$RUNNER_TEMP/omniroute-health.txt"; then
               ready=1
               break
             fi
@@ -157,12 +157,10 @@ jobs:
           except json.JSONDecodeError:
               payload = raw
 
-          healthy = payload == "ok" or (
-              isinstance(payload, dict) and payload.get("status") == "ok"
-          )
+          healthy = isinstance(payload, dict) and payload.get("ok") is True
           if not healthy:
               raise SystemExit(f"Unexpected OmniRoute health response: {payload!r}")
-          print("PASS: OmniRoute installed, process started, and /healthz is healthy.")
+          print("PASS: OmniRoute installed, process started, and /api/health is healthy.")
           PY
 
           # A fresh local install proves only that the gateway runs. It has no
