@@ -407,7 +407,8 @@ class MetaController:
         if not skill_name:
             return False, None, "no skill"
 
-        sandbox = getattr(self.alberto, "sandbox", None)
+        get_skill_sandbox = getattr(self.alberto, "get_skill_sandbox", None)
+        sandbox = get_skill_sandbox() if callable(get_skill_sandbox) else getattr(self.alberto, "sandbox", None)
         if sandbox is None or not callable(getattr(sandbox, "run", None)):
             return False, None, "skill execution refused: configured sandbox is unavailable"
 
