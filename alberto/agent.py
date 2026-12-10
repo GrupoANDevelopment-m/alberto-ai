@@ -675,6 +675,8 @@ class Alberto:
         if skill_sandbox is not None:
             return skill_sandbox
         provided = getattr(self, "_provided_sandbox", None)
+        if provided is None:
+            provided = getattr(self, "sandbox", None)
         if provided is not None and (
             getattr(provided, "isolation_level", None) == "docker-container"
             or getattr(provided, "_mode", None) == "docker"
