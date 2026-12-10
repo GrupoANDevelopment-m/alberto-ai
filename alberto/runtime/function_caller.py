@@ -1356,10 +1356,16 @@ def tool_skill(alberto, args: Dict) -> Tuple[str, bool]:
             skill_args = shlex.split(inp)
         except ValueError as e:
             return f"invalid skill argument quoting: {e}", True
+        get_skill_sandbox = getattr(alberto, "get_skill_sandbox", None)
+        skill_sandbox = (
+            get_skill_sandbox()
+            if callable(get_skill_sandbox)
+            else getattr(alberto, "sandbox", None)
+        )
         result = run_skill(
             name,
             skill_args,
-            sandbox=getattr(alberto, "sandbox", None),
+            sandbox=skill_sandbox,
         )
         output = f"skill {name}: {json.dumps(result, default=str)[:1000]}"
         return output, not bool(result.get("ok"))
