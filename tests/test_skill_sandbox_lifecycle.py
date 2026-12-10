@@ -72,3 +72,15 @@ def test_current_injected_docker_sandbox_is_reused(monkeypatch):
     agent._skill_sandbox = None
 
     assert agent.get_skill_sandbox() is provided
+
+def test_injected_docker_sandbox_overrides_cached_host_fallback():
+    from alberto.agent import Alberto
+
+    host_fallback = FakeNemoClawSandbox("alberto-ai-skills")
+    docker_sandbox = FakeDockerSandbox()
+    agent = Alberto.__new__(Alberto)
+    agent.sandbox = docker_sandbox
+    agent._provided_sandbox = None
+    agent._skill_sandbox = host_fallback
+
+    assert agent.get_skill_sandbox() is docker_sandbox
