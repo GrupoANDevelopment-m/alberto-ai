@@ -77,3 +77,14 @@ Gateway health only confirms that the gateway process is available. A real model
 - MiMo supplies its memory and engine interfaces; model inference falls back to the configured ModelRouter when the MiMo binary is unavailable.
 - CrewAI is an optional squad-execution backend. It does not coordinate Hermes or MiMo.
 - NemoClaw supplies the isolated skill-execution boundary when Docker is available.
+
+
+### Optional live Docker verification
+
+On a machine with Docker Engine running and the Python Docker SDK installed:
+
+```bash
+ALBERTO_RUN_DOCKER_TESTS=1 python -m pytest tests/test_nemoclaw_docker_runtime.py -v -rs
+```
+
+This test verifies the container's network mode, read-only root filesystem, dropped capabilities, PID/memory limits, no-new-privileges setting, and an actual isolated command. The default CI run skips it unless explicitly enabled.
