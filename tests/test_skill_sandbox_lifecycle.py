@@ -61,3 +61,14 @@ def test_host_fallback_is_not_reported_as_isolated():
     sandbox = FakeNemoClawSandbox("alberto-ai-skills")
     assert sandbox.isolation_level == "host-process"
     assert sandbox._mode == "host-fallback"
+
+def test_current_injected_docker_sandbox_is_reused(monkeypatch):
+    from alberto.agent import Alberto
+
+    provided = FakeDockerSandbox()
+    agent = Alberto.__new__(Alberto)
+    agent.sandbox = provided
+    agent._provided_sandbox = None
+    agent._skill_sandbox = None
+
+    assert agent.get_skill_sandbox() is provided
