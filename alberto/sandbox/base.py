@@ -46,6 +46,8 @@ class LocalSandbox:
         self._home = self._base / "home"
         self._home.mkdir(parents=True, exist_ok=True)
         self.allow_net = allow_net
+        # LocalSandbox executes on the host; it is not an OS isolation boundary.
+        self.execution_isolated = False
         self._policies = {
             "denied_hosts": ["169.254.169.254"],  # IMDS
             "approved_hosts": [],
@@ -138,12 +140,14 @@ class NemoClawSandbox:
             try:
                 self._init_docker()
                 self._mode = "docker"
+                self.execution_isolated = True
                 return
             except Exception as e:
                 sys.stderr.write(f"[NemoClawSandbox] Docker init failed, using hermetic local: {e}\n")
         # Fallback: hermetic local
         self._init_hermetic()
         self._mode = "hermetic"
+        self.execution_isolated = False
 
     def _has_docker(self) -> bool:
         if NemoClawSandbox._docker_available is not None:
@@ -216,28 +220,45 @@ class NemoClawSandbox:
                 return self._base / "home" / rel
         return path
 
-    def run(self, cmd, **kwargs):
-        """Run a shell command in the sandbox.
+    def run(self, cmd, *, env=None, cwd=None, timeout=60):
+        """Run a command and return subprocess.CompletedProcess consistently.
 
-        In docker mode: exec into container with no network, limited resources.
-        In hermetic mode: subprocess with chroot-like constraints.
+        Docker mode is the only mode marked execution_isolated. The host-backed
+        fallback remains for compatibility but is not approved for untrusted skills.
         """
         import subprocess
-        timeout = kwargs.get("timeout", 60)
+        if isinstance(cmd, str):
+            args = cmd
+            shell = self._mode != "docker"
+        else:
+            args = list(cmd)
+            shell = False
         if self._mode == "docker":
+            if isinstance(args, str):
+                raise TypeError("Docker sandbox requires an argv list")
+            docker_cmd = ["timeout", f"{max(1, int(timeout))}s", *args]
             try:
-                r = self._container.exec_run(
-                    cmd, stdout=True, stderr=True, user="1000:1000"
+                result = self._container.exec_run(
+                    docker_cmd, stdout=True, stderr=True, user="1000:1000",
+                    workdir="/tmp", environment=env, demux=True,
                 )
-                class _R:
-                    def __init__(self, output): self.output = output
-                return _R(r.output.decode("utf-8", errors="replace"))
-            except Exception as e:
-                raise RuntimeError(f"docker exec failed: {e}")
-        # Hermetic: subprocess with cwd in sandbox
-        cwd = kwargs.get("cwd", str(self._base))
+                output = result.output or (b"", b"")
+                if isinstance(output, tuple):
+                    stdout_raw, stderr_raw = output
+                else:
+                    stdout_raw, stderr_raw = output, b""
+                return subprocess.CompletedProcess(
+                    args=args, returncode=result.exit_code,
+                    stdout=(stdout_raw or b"").decode("utf-8", errors="replace"),
+                    stderr=(stderr_raw or b"").decode("utf-8", errors="replace"),
+                )
+            except Exception as exc:
+                raise RuntimeError(f"Docker sandbox execution failed: {type(exc).__name__}") from exc
+        # Host-backed compatibility mode: explicitly not an isolation boundary.
+        workdir = str(cwd or self._base)
         return subprocess.run(
-            cmd, shell=True, capture_output=True, text=True, timeout=timeout, cwd=cwd
+            args, shell=shell, capture_output=True, text=True,
+            timeout=timeout, cwd=workdir, env=env,
         )
 
     def write(self, path: Path, content: str) -> None:
